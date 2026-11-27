@@ -195,6 +195,13 @@ textarea{resize:vertical;min-height:72px}
       </div>
       <div class="field" id="qrisProofField"><label for="qrisProof">Bukti pembayaran QRIS * (wajib)</label><input id="qrisProof" type="file" accept="image/jpeg,image/png,image/webp" onchange="validateQrisProof()"><small id="qrisProofHint" style="display:block;color:var(--muted);margin-top:5px">JPG, PNG, atau WEBP. Maksimum 5 MB.</small></div>
     </div>
+    <div class="hidden" id="transferPaymentArea">
+      <div class="field" id="transferProofField">
+        <label for="transferProof">Bukti pembayaran Transfer * (wajib)</label>
+        <input id="transferProof" type="file" accept="image/jpeg,image/png,image/webp" onchange="validateTransferProof()">
+        <small id="transferProofHint" style="display:block;color:var(--muted);margin-top:5px">Unggah bukti transfer yang sudah dilakukan. JPG, PNG, atau WEBP. Maksimum 5 MB.</small>
+      </div>
+    </div>
     <button type="button" class="primary" id="placeOrder" onclick="submitOrder()">Buat Pesanan Sekarang</button>
     <p class="section-sub" style="margin:10px 2px 0">Pastikan data dan pesanan sudah benar sebelum dikirim ke outlet.</p>
   </div>
@@ -307,8 +314,23 @@ function openCart(){if(!Object.keys(cart).length)return;showPage('cart');}
 function closeCart(){showPage('menu');}
 function goToCheckout(){if(!Object.keys(cart).length)return;showPage('checkout');setTimeout(()=>$('customer').focus({preventScroll:true}),250);}
 function toggleAddress(){$('addressField').classList.toggle('hidden',$('orderType').value!=='DELIVERY');renderCart();}
-function toggleQrisProof(){const q=$('payment').value==='QRIS';$('qrisPaymentArea').classList.toggle('hidden',!q);if(!q)$('qrisProof').value='';}
-function validateQrisProof(){const file=$('qrisProof').files[0],hint=$('qrisProofHint');if(file&&file.size>5*1024*1024){hint.textContent='File terlalu besar. Maksimum 5 MB.';hint.style.color='#dc2626';$('qrisProof').value='';return false;}if(file&&!['image/jpeg','image/png','image/webp'].includes(file.type)){hint.textContent='Format file harus JPG, PNG, atau WEBP.';hint.style.color='#dc2626';$('qrisProof').value='';return false;}hint.textContent=file?'File dipilih: '+file.name:'JPG, PNG, atau WEBP. Maksimum 5 MB.';hint.style.color=file?'#16a34a':'var(--muted)';return !!file;}
+function toggleQrisProof(){
+  const q=$('payment').value==='QRIS',t=$('payment').value==='TRANSFER';
+  $('qrisPaymentArea').classList.toggle('hidden',!q);
+  $('transferPaymentArea').classList.toggle('hidden',!t);
+  if(!q)$('qrisProof').value='';
+  if(!t)$('transferProof').value='';
+}
+function validateProofInput(inputId,hintId,label){
+  const file=$(inputId).files[0],hint=$(hintId);
+  if(file&&file.size>5*1024*1024){hint.textContent='File terlalu besar. Maksimum 5 MB.';hint.style.color='#dc2626';$(inputId).value='';return false;}
+  if(file&&!['image/jpeg','image/png','image/webp'].includes(file.type)){hint.textContent='Format file harus JPG, PNG, atau WEBP.';hint.style.color='#dc2626';$(inputId).value='';return false;}
+  hint.textContent=file?'File dipilih: '+file.name:label+' JPG, PNG, atau WEBP. Maksimum 5 MB.';
+  hint.style.color=file?'#16a34a':'var(--muted)';
+  return !!file;
+}
+function validateQrisProof(){return validateProofInput('qrisProof','qrisProofHint','');}
+function validateTransferProof(){return validateProofInput('transferProof','transferProofHint','Unggah bukti transfer. ');}
 function fileAsDataUrl(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Gagal membaca file bukti pembayaran.'));reader.readAsDataURL(file);});}
 const ORDER_HISTORY_KEY='ae_pos_online_order_history_v1';
 function readOrderHistory(){try{const all=JSON.parse(localStorage.getItem(ORDER_HISTORY_KEY)||'{}');return Array.isArray(all[outletParam])?all[outletParam]:[];}catch(e){return [];}}
@@ -319,10 +341,10 @@ function openHistoryOrder(index){const item=readOrderHistory()[Number(index)];if
 function removeHistoryOrder(index){const items=readOrderHistory();items.splice(Number(index),1);writeOrderHistory(items);renderOrderHistory();}
 async function submitOrder(){if(isSubmitting)return;const customer=$('customer').value.trim(),phone=$('phone').value.trim(),orderType=$('orderType').value,payment=$('payment').value,address=$('address').value.trim(),notes=$('notes').value.trim();const ids=Object.keys(cart);if(!isReady||!outletParam||!apiBase){alert('Form belum terhubung ke backend POS.');return;}if(!customer||!phone||!orderType||!payment||!ids.length){alert('Mohon lengkapi nama, WhatsApp, jenis pesanan, pembayaran, dan keranjang.');return;}if(!/^\+?[0-9\s-]{8,18}$/.test(phone)){alert('Nomor WhatsApp tidak valid.');return;}if(orderType==='DELIVERY'&&!address){alert('Alamat delivery wajib diisi.');return;}if(payment==='QRIS'&&!validateQrisProof()){alert('Bukti pembayaran QRIS wajib diunggah.');return;}if(payment==='QRIS'&&!qrisImageUrl){alert('QRIS outlet belum dikonfigurasi. Silakan pilih pembayaran lain atau hubungi outlet.');return;}
   isSubmitting=true;$('placeOrder').disabled=true;$('placeOrder').textContent='Mengirim pesanan…';
-  try{let proof=null;if(payment==='QRIS'){const f=$('qrisProof').files[0];proof={data:await fileAsDataUrl(f),mimeType:f.type,name:f.name};}const payload={action:'submitOnlineOrder',outlet:outletParam,customer:customer,phone:phone,orderType:orderType,payment:payment,address:address,notes:notes,items:ids.map(id=>({productId:id,qty:cart[id]})),proof:proof};
+  try{let proof=null;if(payment==='QRIS'||payment==='TRANSFER'){const f=$(payment==='QRIS'?'qrisProof':'transferProof').files[0];proof={data:await fileAsDataUrl(f),mimeType:f.type,name:f.name};}const payload={action:'submitOnlineOrder',outlet:outletParam,customer:customer,phone:phone,orderType:orderType,payment:payment,address:address,notes:notes,items:ids.map(id=>({productId:id,qty:cart[id]})),proof:proof};
     // text/plain menghindari preflight OPTIONS saat form publik memanggil Apps Script.
     const response=await fetch(apiBase,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)});if(!response.ok)throw new Error('Backend merespons HTTP '+response.status);const data=await response.json();if(data.status!=='success'&&data.ok!==true)throw new Error(data.message||'Pesanan gagal disimpan.');
-    const statusLabel=payment==='QRIS'?'Menunggu verifikasi pembayaran':payment==='TRANSFER'?'Menunggu pembayaran':'Menunggu diproses';$('result').innerHTML=`<div style="background:#f8fafc;border-radius:12px;padding:14px;font-size:13px;line-height:1.8"><b>Order ID:</b> ${escapeHtml(data.orderId)}<br><b>Outlet:</b> ${escapeHtml($('outlet').value)}<br><b>Nama:</b> ${escapeHtml(customer)}<br><b>WhatsApp:</b> ${escapeHtml(phone)}<br><b>Jenis pesanan:</b> ${escapeHtml(orderType)}<br><b>Subtotal:</b> ${rupiah(data.subtotal)}<br><b>Biaya delivery:</b> ${rupiah(data.deliveryFee)}<br><b>Total:</b> <strong>${rupiah(data.total)}</strong><br><b>Pembayaran:</b> ${escapeHtml(payment)}<br><b>Status:</b> ${escapeHtml(statusLabel)}</div><p style="font-size:12px;color:#64748b">Pesanan sudah tersimpan pada sistem Online Order AE POS.</p>`;saveOrderToHistory(data.orderId);$('trackingLookupCard').classList.remove('hidden');startOrderTracking(data.orderId);showPage('tracking');cart={};renderCart();$('customer').value='';$('phone').value='';$('address').value='';$('notes').value='';$('orderType').value='';$('payment').value='';$('qrisProof').value='';$('qrisPaymentArea').classList.add('hidden');$('addressField').classList.add('hidden');
+    const statusLabel=payment==='QRIS'?'Menunggu verifikasi pembayaran':payment==='TRANSFER'?'Menunggu pembayaran':'Menunggu diproses';$('result').innerHTML=`<div style="background:#f8fafc;border-radius:12px;padding:14px;font-size:13px;line-height:1.8"><b>Order ID:</b> ${escapeHtml(data.orderId)}<br><b>Outlet:</b> ${escapeHtml($('outlet').value)}<br><b>Nama:</b> ${escapeHtml(customer)}<br><b>WhatsApp:</b> ${escapeHtml(phone)}<br><b>Jenis pesanan:</b> ${escapeHtml(orderType)}<br><b>Subtotal:</b> ${rupiah(data.subtotal)}<br><b>Biaya delivery:</b> ${rupiah(data.deliveryFee)}<br><b>Total:</b> <strong>${rupiah(data.total)}</strong><br><b>Pembayaran:</b> ${escapeHtml(payment)}<br><b>Status:</b> ${escapeHtml(statusLabel)}</div><p style="font-size:12px;color:#64748b">Pesanan sudah tersimpan pada sistem Online Order AE POS.</p>`;saveOrderToHistory(data.orderId);$('trackingLookupCard').classList.remove('hidden');startOrderTracking(data.orderId);showPage('tracking');cart={};renderCart();$('customer').value='';$('phone').value='';$('address').value='';$('notes').value='';$('orderType').value='';$('payment').value='';$('qrisProof').value='';$('transferProof').value='';$('qrisPaymentArea').classList.add('hidden');$('transferPaymentArea').classList.add('hidden');$('addressField').classList.add('hidden');
   }catch(err){console.error(err);alert('Pesanan gagal dikirim: '+err.message);}finally{isSubmitting=false;$('placeOrder').disabled=false;$('placeOrder').textContent='Buat Pesanan Sekarang';renderCart();}}
 const ORDER_STATUS_LABELS={NEW:'Pesanan diterima outlet',ACCEPTED:'Pesanan dikonfirmasi outlet',PREPARING:'Pesanan sedang disiapkan',READY:'Pesanan siap diambil / diantar',COMPLETED:'Pesanan selesai',REJECTED:'Pesanan ditolak outlet',CANCELLED:'Pesanan dibatalkan'};
 const PAYMENT_STATUS_LABELS={WAITING_VERIFICATION:'Menunggu verifikasi QRIS',WAITING_PAYMENT:'Menunggu pembayaran',UNPAID:'Belum dibayar',PAID:'Pembayaran berhasil',REJECTED:'Pembayaran ditolak'};
